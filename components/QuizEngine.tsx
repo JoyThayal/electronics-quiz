@@ -17,6 +17,7 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [score, setScore] = useState<number>(0);
   const [answered, setAnswered] = useState<boolean>(false);
+  const [isGrading, setIsGrading] = useState<boolean>(false);
 
   const [selectedMcq, setSelectedMcq] = useState<number | null>(null);
   const [selectedMulti, setSelectedMulti] = useState<number[]>([]);
@@ -26,8 +27,9 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
     isCorrect?: boolean;
     correctText?: string;
     explanation: string;
-    isSaq?: boolean;
+    isSaqManual?: boolean;
     modelAnswer?: string;
+    aiGraded?: boolean;
   } | null>(null);
 
   const activeLevel = levels.find((l) => l.id === selectedLevelId) || levels[0];
@@ -36,6 +38,7 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
 
   const resetQuestionState = () => {
     setAnswered(false);
+    setIsGrading(false);
     setSelectedMcq(null);
     setSelectedMulti([]);
     setFillInput("");
@@ -63,8 +66,8 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
     );
   };
 
-  const handleSubmit = () => {
-    if (answered || !currentQ) return;
+  const handleSubmit = async () => {
+    if (answered || isGrading || !currentQ) return;
 
     if (currentQ.type === "mcq") {
       if (selectedMcq === null) return alert("আগে একটি অপশন বেছে নাও।");
@@ -103,12 +106,45 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
       setAnswered(true);
     } else if (currentQ.type === "saq") {
       if (!saqInput.trim()) return alert("আগে সংক্ষেপে উত্তরটি লেখো।");
-      setFeedback({
-        isSaq: true,
-        modelAnswer: currentQ.modelAnswer,
-        explanation: currentQ.explanation,
-      });
-      setAnswered(true);
+      setIsGrading(true);
+
+      try {
+        const res = await fetch("/api/grade-saq", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: currentQ.question,
+            modelAnswer: currentQ.modelAnswer,
+            userAnswer: saqInput.trim(),
+          }),
+        });
+        const data = await res.json();
+
+        if (data.fallback) {
+          setFeedback({
+            isSaqManual: true,
+            modelAnswer: currentQ.modelAnswer,
+            explanation: currentQ.explanation,
+          });
+        } else {
+          if (data.isCorrect) setScore((s) => s + 1);
+          setFeedback({
+            isCorrect: data.isCorrect,
+            correctText: currentQ.modelAnswer,
+            explanation: data.feedback,
+            aiGraded: true,
+          });
+        }
+      } catch {
+        setFeedback({
+          isSaqManual: true,
+          modelAnswer: currentQ.modelAnswer,
+          explanation: currentQ.explanation,
+        });
+      } finally {
+        setIsGrading(false);
+        setAnswered(true);
+      }
     }
   };
 
@@ -174,8 +210,8 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
               </h2>
               <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
                 মডিউল এবং পরীক্ষার্থীর নাম নির্বাচন করে শুরু করো। প্রতিটি মডিউলে
-                সিঙ্গেল চয়েস, মাল্টিপল সিলেক্ট, শূন্যস্থান এবং সংক্ষিপ্ত প্রশ্ন
-                রয়েছে।
+                সিঙ্গেল চয়েস, মাল্টিপল সিলেক্ট, শূন্যস্থান এবং AI-যাচাইকৃত
+                সংক্ষিপ্ত প্রশ্ন রয়েছে।
               </p>
             </div>
 
@@ -279,7 +315,7 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
               {currentQ.type === "mcq" && "Single Choice"}
               {currentQ.type === "multi" && "Multi Select"}
               {currentQ.type === "fill" && "Fill Blank"}
-              {currentQ.type === "saq" && "Short Answer"}
+              {currentQ.type === "saq" && "Short Answer · AI"}
             </span>
             <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium rounded-md bg-zinc-800/60 text-zinc-300 border border-zinc-800 break-words">
               {currentQ.topic}
@@ -374,10 +410,10 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
             {currentQ.type === "saq" && (
               <textarea
                 rows={3}
-                disabled={answered}
+                disabled={answered || isGrading}
                 value={saqInput}
                 onChange={(e) => setSaqInput(e.target.value)}
-                placeholder="সংক্ষেপে উত্তরটি লেখো..."
+                placeholder="সংক্ষেপে উত্তরটি লেখো (বাংলা বা English-এ লিখতে পারো)..."
                 className="w-full px-3.5 sm:px-4 py-3 sm:py-3.5 text-xs sm:text-sm rounded-xl bg-zinc-950/90 border border-zinc-800 text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600 transition-colors"
               />
             )}
@@ -387,14 +423,14 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
           {feedback && (
             <div
               className={`p-3.5 sm:p-5 rounded-xl border mb-6 sm:mb-7 text-xs sm:text-sm leading-relaxed ${
-                feedback.isSaq
+                feedback.isSaqManual
                   ? "border-zinc-800 bg-zinc-950/90 text-zinc-200"
                   : feedback.isCorrect
                     ? "border-emerald-500/30 bg-emerald-500/[0.06] text-emerald-200"
                     : "border-rose-500/30 bg-rose-500/[0.06] text-rose-200"
               }`}
             >
-              {feedback.isSaq ? (
+              {feedback.isSaqManual ? (
                 <>
                   <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-500 mb-1.5">
                     Reference Answer
@@ -422,12 +458,19 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
                 </>
               ) : (
                 <>
-                  <div className="font-medium mb-1">
-                    {feedback.isCorrect ? "সঠিক উত্তর" : "ভুল উত্তর"}
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="font-medium">
+                      {feedback.isCorrect ? "সঠিক উত্তর" : "ভুল উত্তর"}
+                    </span>
+                    {feedback.aiGraded && (
+                      <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-900/80 text-zinc-400 border border-zinc-800">
+                        AI Verified
+                      </span>
+                    )}
                   </div>
                   {!feedback.isCorrect && (
                     <div className="mb-1.5 text-xs text-zinc-300">
-                      সঠিক উত্তর:{" "}
+                      আদর্শ উত্তর:{" "}
                       <span className="font-semibold text-zinc-100">
                         {feedback.correctText}
                       </span>
@@ -441,17 +484,18 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
             </div>
           )}
 
-          {/* Responsive Action Footer (Full-width on Mobile, Right-aligned on Desktop) */}
+          {/* Responsive Action Footer */}
           <div className="flex justify-end">
             {!answered ? (
               <button
                 onClick={handleSubmit}
-                className="w-full sm:w-auto px-6 py-3 sm:py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100 hover:bg-white active:scale-[0.99] text-zinc-950 font-medium transition-all cursor-pointer"
+                disabled={isGrading}
+                className="w-full sm:w-auto px-6 py-3 sm:py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100 hover:bg-white disabled:opacity-60 active:scale-[0.99] text-zinc-950 font-medium transition-all cursor-pointer"
               >
-                Submit Answer
+                {isGrading ? "AI উত্তর যাচাই করছে..." : "Submit Answer"}
               </button>
             ) : (
-              !feedback?.isSaq && (
+              !feedback?.isSaqManual && (
                 <button
                   onClick={handleNext}
                   className="w-full sm:w-auto px-6 py-3 sm:py-2.5 text-xs sm:text-sm rounded-xl bg-zinc-100 hover:bg-white active:scale-[0.99] text-zinc-950 font-medium transition-all cursor-pointer"
