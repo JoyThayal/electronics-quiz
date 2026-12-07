@@ -10,6 +10,7 @@ interface StartScreenProps {
   onChangeStudentName: (name: string) => void;
   onStart: () => void;
   history: ScoreHistoryItem[];
+  onDeleteItem: (item: ScoreHistoryItem) => void;
   onClearHistory: () => void;
 }
 
@@ -21,6 +22,7 @@ export default function StartScreen({
   onChangeStudentName,
   onStart,
   history,
+  onDeleteItem,
   onClearHistory,
 }: StartScreenProps) {
   return (
@@ -116,13 +118,13 @@ export default function StartScreen({
               </button>
             </div>
 
-            <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
               {history.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-950/80 border border-zinc-800/90 text-xs"
+                  className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-zinc-950/80 border border-zinc-800/90 text-xs"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-zinc-100">
                         {item.candidate}
@@ -136,21 +138,33 @@ export default function StartScreen({
                     </p>
                   </div>
 
-                  <div className="text-right shrink-0 font-mono">
-                    <div className="text-zinc-100 font-semibold">
-                      {item.score}/{item.total}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="text-right font-mono">
+                      <div className="text-zinc-100 font-semibold">
+                        {item.score}/{item.total}
+                      </div>
+                      <div
+                        className={`text-[10px] ${
+                          item.percent >= 70
+                            ? "text-emerald-400"
+                            : item.percent >= 40
+                              ? "text-amber-400"
+                              : "text-rose-400"
+                        }`}
+                      >
+                        {item.percent}%
+                      </div>
                     </div>
-                    <div
-                      className={`text-[10px] ${
-                        item.percent >= 70
-                          ? "text-emerald-400"
-                          : item.percent >= 40
-                            ? "text-amber-400"
-                            : "text-rose-400"
-                      }`}
+
+                    <button
+                      type="button"
+                      onClick={() => onDeleteItem(item)}
+                      title="এই স্কোরটি ডিলিট করো"
+                      aria-label="Delete score"
+                      className="w-7 h-7 rounded-lg bg-zinc-900/90 hover:bg-rose-500/15 border border-zinc-800 hover:border-rose-500/40 text-zinc-500 hover:text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
                     >
-                      {item.percent}%
-                    </div>
+                      ✕
+                    </button>
                   </div>
                 </div>
               ))}

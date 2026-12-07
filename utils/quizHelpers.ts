@@ -1,4 +1,10 @@
+import { createClient } from "@supabase/supabase-js";
 import { Question } from "@/data/types";
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 export type UserResponse =
   | { type: "mcq"; selected: number }
@@ -28,11 +34,6 @@ export interface ScoreHistoryItem {
   percent: number;
   date: string;
 }
-
-const STORAGE_KEY = "electronics_quiz_history_v1";
-const EMPTY_HISTORY: ScoreHistoryItem[] = [];
-let cachedRawHistory: string | null = null;
-let cachedParsedHistory: ScoreHistoryItem[] = EMPTY_HISTORY;
 
 export function shuffleArray<T>(array: T[]): T[] {
   const arr = [...array];
@@ -73,44 +74,118 @@ export function prepareShuffledQuestions(rawQuestions: Question[]): Question[] {
   });
 }
 
-// External Store helpers for useSyncExternalStore
-export function subscribeQuizHistory(callback: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("storage", callback);
-  window.addEventListener("quiz-history-updated", callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener("quiz-history-updated", callback);
+// Fetch latest 30 scores from Supabase
+export async function fetchSupabaseHistory(): Promise<ScoreHistoryItem[]> {
+  const { data, error } = await supabase
+    .from("quiz_results")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  if (error || !data) {
+    console.error("Error fetching quiz history:", error);
+    return [];
+  }
+
+  return data.map((row) => ({
+    id: row.id,
+    candidate: row.candidate,
+    levelId: row.level_id,
+    levelTitle: row.level_title,
+    score: row.score,
+    total: row.total,
+    percent: row.percent,
+    date: new Date(row.created_at).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  }));
+}
+
+// Save a new quiz attempt to Supabase
+export async function saveSupabaseResult(payload: {
+  candidate: string;
+  levelId: string;
+  levelTitle: string;
+  score: number;
+  total: number;
+  percent: number;
+}): Promise<ScoreHistoryItem | null> {
+  const { data, error } = await supabase
+    .from("quiz_results")
+    .insert({
+      candidate: payload.candidate,
+      level_id: payload.levelId,
+      level_title: payload.levelTitle,
+      score: payload.score,
+      total: payload.total,
+      percent: payload.percent,
+    })
+    .select()
+    .single();
+
+  if (error || !data) {
+    console.error("Error saving quiz result:", error);
+    return null;
+  }
+
+  return {
+    id: data.id,
+    candidate: data.candidate,
+    levelId: data.level_id,
+    levelTitle: data.level_title,
+    score: data.score,
+    total: data.total,
+    percent: data.percent,
+    date: new Date(data.created_at).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
   };
 }
 
-export function getQuizHistorySnapshot(): ScoreHistoryItem[] {
-  if (typeof window === "undefined") return EMPTY_HISTORY;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw !== cachedRawHistory) {
-      cachedRawHistory = raw;
-      cachedParsedHistory = raw ? JSON.parse(raw) : EMPTY_HISTORY;
-    }
-    return cachedParsedHistory;
-  } catch {
-    return EMPTY_HISTORY;
+// Update score if SAQ manual grading changes
+export async function updateSupabaseResultScore(
+  id: string,
+  score: number,
+  percent: number,
+): Promise<void> {
+  const { error } = await supabase
+    .from("quiz_results")
+    .update({ score, percent })
+    .eq("id", id);
+
+  if (error) {
+    console.error("Error updating quiz result:", error);
   }
 }
 
-export function getQuizHistoryServerSnapshot(): ScoreHistoryItem[] {
-  return EMPTY_HISTORY;
+// Clear all saved history
+export async function clearSupabaseHistory(): Promise<void> {
+  const { error } = await supabase
+    .from("quiz_results")
+    .delete()
+    .neq("id", "00000000-0000-0000-0000-000000000000");
+
+  if (error) {
+    console.error("Error clearing history:", error);
+  }
 }
 
-export function persistQuizHistory(items: ScoreHistoryItem[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    const raw = JSON.stringify(items);
-    localStorage.setItem(STORAGE_KEY, raw);
-    cachedRawHistory = raw;
-    cachedParsedHistory = items;
-    window.dispatchEvent(new Event("quiz-history-updated"));
-  } catch (err) {
-    console.error("Failed to save history:", err);
+// Delete a single score record by ID
+export async function deleteSupabaseResult(id: string): Promise<boolean> {
+  const { error } = await supabase
+    .from("quiz_results")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    console.error("Error deleting quiz result:", error);
+    return false;
   }
+  return true;
 }

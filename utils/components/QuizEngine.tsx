@@ -1,16 +1,17 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from "react";
+import React, { useState, useEffect } from "react";
 import { QuizLevel, Question } from "@/data/types";
 import {
   UserResponse,
   EvaluatedItem,
   ScoreHistoryItem,
   prepareShuffledQuestions,
-  subscribeQuizHistory,
-  getQuizHistorySnapshot,
-  getQuizHistoryServerSnapshot,
-  persistQuizHistory,
+  fetchSupabaseHistory,
+  saveSupabaseResult,
+  updateSupabaseResultScore,
+  deleteSupabaseResult,
+  clearSupabaseHistory,
 } from "@/utils/quizHelpers";
 import StartScreen from "./quiz/StartScreen";
 import QuizScreen from "./quiz/QuizScreen";
@@ -38,19 +39,42 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
 
   const [responses, setResponses] = useState<Record<number, UserResponse>>({});
   const [evaluatedResults, setEvaluatedResults] = useState<EvaluatedItem[]>([]);
+  const [history, setHistory] = useState<ScoreHistoryItem[]>([]);
   const [currentAttemptId, setCurrentAttemptId] = useState<string | null>(null);
 
-  // Cleanly sync localStorage history without useEffect
-  const history = useSyncExternalStore(
-    subscribeQuizHistory,
-    getQuizHistorySnapshot,
-    getQuizHistoryServerSnapshot,
-  );
+  // Async fetch from Supabase inside effect (safe for React Compiler)
+  useEffect(() => {
+    let active = true;
+    fetchSupabaseHistory().then((items) => {
+      if (active) setHistory(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const clearHistory = () => {
-    if (confirm("তুমি কি সব সেভ করা স্কোর হিস্ট্রি মুছে ফেলতে চাও?")) {
-      persistQuizHistory([]);
+  const handleDeleteHistoryItem = async (item: ScoreHistoryItem) => {
+    const confirmed = confirm(
+      `⚠️ সতর্কতা (Warning):\n\nতুমি কি নিশ্চিতভাবে "${item.candidate}"-এর "${item.levelTitle}" (${item.score}/${item.total}) স্কোর রেকর্ডটি স্থায়ীভাবে ডিলিট করতে চাও?\n\nডিলিট করলে এটি ডাটাবেস থেকে চিরতরে মুছে যাবে!`,
+    );
+    if (!confirmed) return;
+
+    const success = await deleteSupabaseResult(item.id);
+    if (success) {
+      setHistory((prev) => prev.filter((h) => h.id !== item.id));
+    } else {
+      alert("স্কোরটি ডিলিট করতে সমস্যা হয়েছে, আবার চেষ্টা করো।");
     }
+  };
+
+  const handleClearHistory = async () => {
+    const confirmed = confirm(
+      "⚠️ সতর্কতা (Warning):\n\nতুমি কি ডাটাবেস থেকে জয় এবং বিজয়ের সেভ করা সমস্ত স্কোর হিস্ট্রি চিরতরে মুছে ফেলতে চাও?\n\nএই কাজটি আর ফিরিয়ে আনা যাবে না!",
+    );
+    if (!confirmed) return;
+
+    await clearSupabaseHistory();
+    setHistory([]);
   };
 
   const activeLevel = levels.find((l) => l.id === selectedLevelId) || levels[0];
@@ -78,13 +102,15 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
     setScreen("quiz");
   };
 
-  const handleRestart = () => {
+  const handleRestart = async () => {
     setSessionQuestions([]);
     setResponses({});
     setEvaluatedResults([]);
     setCurrentIndex(0);
     setCurrentAttemptId(null);
     setScreen("start");
+    const latest = await fetchSupabaseHistory();
+    setHistory(latest);
   };
 
   const toggleMultiOption = (idx: number) => {
@@ -251,32 +277,26 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
     const calculatedScore = results.filter((r) => r.isCorrect).length;
     const total = sessionQuestions.length;
     const pct = total > 0 ? Math.round((calculatedScore / total) * 100) : 0;
-    const attemptId = `${Date.now()}`;
-    const formattedDate = new Date().toLocaleString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
 
-    const newRecord: ScoreHistoryItem = {
-      id: attemptId,
+    const savedRow = await saveSupabaseResult({
       candidate: studentName.trim() || "জয়",
       levelId: activeLevel.id,
       levelTitle: activeLevel.title,
       score: calculatedScore,
       total,
       percent: pct,
-      date: formattedDate,
-    };
+    });
 
-    setCurrentAttemptId(attemptId);
-    persistQuizHistory([newRecord, ...history]);
+    if (savedRow) {
+      setCurrentAttemptId(savedRow.id);
+      setHistory((prev) => [savedRow, ...prev]);
+    }
+
     setIsEvaluating(false);
     setScreen("result");
   };
 
-  const toggleManualSaqGrade = (qIndex: number, markCorrect: boolean) => {
+  const toggleManualSaqGrade = async (qIndex: number, markCorrect: boolean) => {
     const updatedResults = evaluatedResults.map((item) =>
       item.questionIndex === qIndex
         ? { ...item, isCorrect: markCorrect, isSaqManual: false }
@@ -289,8 +309,9 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
       const total = sessionQuestions.length;
       const newPct = total > 0 ? Math.round((newScore / total) * 100) : 0;
 
-      persistQuizHistory(
-        history.map((h) =>
+      await updateSupabaseResultScore(currentAttemptId, newScore, newPct);
+      setHistory((prev) =>
+        prev.map((h) =>
           h.id === currentAttemptId
             ? { ...h, score: newScore, percent: newPct }
             : h,
@@ -348,7 +369,8 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
           onChangeStudentName={setStudentName}
           onStart={handleStart}
           history={history}
-          onClearHistory={clearHistory}
+          onDeleteItem={handleDeleteHistoryItem}
+          onClearHistory={handleClearHistory}
         />
       )}
 
