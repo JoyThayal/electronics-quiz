@@ -1,0 +1,390 @@
+"use client";
+
+import React, { useState, useSyncExternalStore } from "react";
+import { QuizLevel, Question } from "@/data/types";
+import {
+  UserResponse,
+  EvaluatedItem,
+  ScoreHistoryItem,
+  prepareShuffledQuestions,
+  subscribeQuizHistory,
+  getQuizHistorySnapshot,
+  getQuizHistoryServerSnapshot,
+  persistQuizHistory,
+} from "@/utils/quizHelpers";
+import StartScreen from "./quiz/StartScreen";
+import QuizScreen from "./quiz/QuizScreen";
+import ResultScreen from "./quiz/ResultScreen";
+
+interface QuizEngineProps {
+  levels: QuizLevel[];
+}
+
+export default function QuizEngine({ levels }: QuizEngineProps) {
+  const [selectedLevelId, setSelectedLevelId] = useState<string>(
+    levels[0]?.id || "",
+  );
+  const [studentName, setStudentName] = useState<string>("জয়");
+  const [screen, setScreen] = useState<"start" | "quiz" | "result">("start");
+
+  const [sessionQuestions, setSessionQuestions] = useState<Question[]>([]);
+  const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
+
+  const [selectedMcq, setSelectedMcq] = useState<number | null>(null);
+  const [selectedMulti, setSelectedMulti] = useState<number[]>([]);
+  const [fillInput, setFillInput] = useState<string>("");
+  const [saqInput, setSaqInput] = useState<string>("");
+
+  const [responses, setResponses] = useState<Record<number, UserResponse>>({});
+  const [evaluatedResults, setEvaluatedResults] = useState<EvaluatedItem[]>([]);
+  const [currentAttemptId, setCurrentAttemptId] = useState<string | null>(null);
+
+  // Cleanly sync localStorage history without useEffect
+  const history = useSyncExternalStore(
+    subscribeQuizHistory,
+    getQuizHistorySnapshot,
+    getQuizHistoryServerSnapshot,
+  );
+
+  const clearHistory = () => {
+    if (confirm("তুমি কি সব সেভ করা স্কোর হিস্ট্রি মুছে ফেলতে চাও?")) {
+      persistQuizHistory([]);
+    }
+  };
+
+  const activeLevel = levels.find((l) => l.id === selectedLevelId) || levels[0];
+  const currentQ = sessionQuestions[currentIndex];
+
+  const loadSavedInputForIndex = (
+    idx: number,
+    savedMap: Record<number, UserResponse>,
+  ) => {
+    const saved = savedMap[idx];
+    setSelectedMcq(saved?.type === "mcq" ? saved.selected : null);
+    setSelectedMulti(saved?.type === "multi" ? saved.selected : []);
+    setFillInput(saved?.type === "fill" ? saved.text : "");
+    setSaqInput(saved?.type === "saq" ? saved.text : "");
+  };
+
+  const handleStart = () => {
+    if (!activeLevel) return;
+    setSessionQuestions(prepareShuffledQuestions(activeLevel.questions));
+    setCurrentIndex(0);
+    setResponses({});
+    setEvaluatedResults([]);
+    setCurrentAttemptId(null);
+    loadSavedInputForIndex(0, {});
+    setScreen("quiz");
+  };
+
+  const handleRestart = () => {
+    setSessionQuestions([]);
+    setResponses({});
+    setEvaluatedResults([]);
+    setCurrentIndex(0);
+    setCurrentAttemptId(null);
+    setScreen("start");
+  };
+
+  const toggleMultiOption = (idx: number) => {
+    setSelectedMulti((prev) =>
+      prev.includes(idx) ? prev.filter((item) => item !== idx) : [...prev, idx],
+    );
+  };
+
+  const validateAndCaptureCurrent = (): UserResponse | null => {
+    if (!currentQ) return null;
+    if (currentQ.type === "mcq") {
+      if (selectedMcq === null) {
+        alert("আগে একটি অপশন বেছে নাও।");
+        return null;
+      }
+      return { type: "mcq", selected: selectedMcq };
+    }
+    if (currentQ.type === "multi") {
+      if (selectedMulti.length === 0) {
+        alert("অন্তত একটি অপশন বেছে নাও।");
+        return null;
+      }
+      return { type: "multi", selected: selectedMulti };
+    }
+    if (currentQ.type === "fill") {
+      if (!fillInput.trim()) {
+        alert("আগে শূন্যস্থানটি পূরণ করো।");
+        return null;
+      }
+      return { type: "fill", text: fillInput.trim() };
+    }
+    if (currentQ.type === "saq") {
+      if (!saqInput.trim()) {
+        alert("আগে সংক্ষেপে উত্তরটি লেখো।");
+        return null;
+      }
+      return { type: "saq", text: saqInput.trim() };
+    }
+    return null;
+  };
+
+  const handleNextOrFinish = async () => {
+    const captured = validateAndCaptureCurrent();
+    if (!captured) return;
+
+    const updatedResponses = { ...responses, [currentIndex]: captured };
+    setResponses(updatedResponses);
+
+    if (currentIndex + 1 < sessionQuestions.length) {
+      const nextIdx = currentIndex + 1;
+      setCurrentIndex(nextIdx);
+      loadSavedInputForIndex(nextIdx, updatedResponses);
+    } else {
+      await evaluateAllAnswers(updatedResponses);
+    }
+  };
+
+  const handlePrevious = () => {
+    if (currentIndex === 0) return;
+    const prevIdx = currentIndex - 1;
+    setCurrentIndex(prevIdx);
+    loadSavedInputForIndex(prevIdx, responses);
+  };
+
+  const evaluateAllAnswers = async (
+    finalResponses: Record<number, UserResponse>,
+  ) => {
+    setIsEvaluating(true);
+    const results: EvaluatedItem[] = [];
+
+    for (let i = 0; i < sessionQuestions.length; i++) {
+      const q = sessionQuestions[i];
+      const res = finalResponses[i];
+
+      if (q.type === "mcq" && res?.type === "mcq") {
+        results.push({
+          questionIndex: i,
+          question: q.question,
+          topic: q.topic,
+          userAnswerText: q.options[res.selected],
+          correctAnswerText: q.options[q.answer],
+          explanation: q.explanation,
+          isCorrect: res.selected === q.answer,
+        });
+      } else if (q.type === "multi" && res?.type === "multi") {
+        const isCorrect =
+          res.selected.length === q.answer.length &&
+          res.selected.every((val) => q.answer.includes(val));
+        results.push({
+          questionIndex: i,
+          question: q.question,
+          topic: q.topic,
+          userAnswerText: res.selected.map((idx) => q.options[idx]).join(", "),
+          correctAnswerText: q.answer.map((idx) => q.options[idx]).join(", "),
+          explanation: q.explanation,
+          isCorrect,
+        });
+      } else if (q.type === "fill" && res?.type === "fill") {
+        const isCorrect = q.acceptedAnswers.some(
+          (ans) => res.text.toLowerCase() === ans.toLowerCase(),
+        );
+        results.push({
+          questionIndex: i,
+          question: q.question,
+          topic: q.topic,
+          userAnswerText: res.text,
+          correctAnswerText: q.acceptedAnswers[0],
+          explanation: q.explanation,
+          isCorrect,
+        });
+      } else if (q.type === "saq" && res?.type === "saq") {
+        try {
+          const apiRes = await fetch("/api/grade-saq", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              question: q.question,
+              modelAnswer: q.modelAnswer,
+              userAnswer: res.text,
+            }),
+          });
+          const data = await apiRes.json();
+
+          if (data.fallback) {
+            results.push({
+              questionIndex: i,
+              question: q.question,
+              topic: q.topic,
+              userAnswerText: res.text,
+              correctAnswerText: q.modelAnswer,
+              explanation: q.explanation,
+              isCorrect: false,
+              isSaqManual: true,
+            });
+          } else {
+            results.push({
+              questionIndex: i,
+              question: q.question,
+              topic: q.topic,
+              userAnswerText: res.text,
+              correctAnswerText: q.modelAnswer,
+              explanation: data.feedback || q.explanation,
+              isCorrect: Boolean(data.isCorrect),
+              aiGraded: true,
+            });
+          }
+        } catch {
+          results.push({
+            questionIndex: i,
+            question: q.question,
+            topic: q.topic,
+            userAnswerText: res.text,
+            correctAnswerText: q.modelAnswer,
+            explanation: q.explanation,
+            isCorrect: false,
+            isSaqManual: true,
+          });
+        }
+      }
+    }
+
+    setEvaluatedResults(results);
+
+    const calculatedScore = results.filter((r) => r.isCorrect).length;
+    const total = sessionQuestions.length;
+    const pct = total > 0 ? Math.round((calculatedScore / total) * 100) : 0;
+    const attemptId = `${Date.now()}`;
+    const formattedDate = new Date().toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const newRecord: ScoreHistoryItem = {
+      id: attemptId,
+      candidate: studentName.trim() || "জয়",
+      levelId: activeLevel.id,
+      levelTitle: activeLevel.title,
+      score: calculatedScore,
+      total,
+      percent: pct,
+      date: formattedDate,
+    };
+
+    setCurrentAttemptId(attemptId);
+    persistQuizHistory([newRecord, ...history]);
+    setIsEvaluating(false);
+    setScreen("result");
+  };
+
+  const toggleManualSaqGrade = (qIndex: number, markCorrect: boolean) => {
+    const updatedResults = evaluatedResults.map((item) =>
+      item.questionIndex === qIndex
+        ? { ...item, isCorrect: markCorrect, isSaqManual: false }
+        : item,
+    );
+    setEvaluatedResults(updatedResults);
+
+    if (currentAttemptId) {
+      const newScore = updatedResults.filter((r) => r.isCorrect).length;
+      const total = sessionQuestions.length;
+      const newPct = total > 0 ? Math.round((newScore / total) * 100) : 0;
+
+      persistQuizHistory(
+        history.map((h) =>
+          h.id === currentAttemptId
+            ? { ...h, score: newScore, percent: newPct }
+            : h,
+        ),
+      );
+    }
+  };
+
+  const score = evaluatedResults.filter((r) => r.isCorrect).length;
+  const totalCount = sessionQuestions.length;
+  const percent = totalCount > 0 ? Math.round((score / totalCount) * 100) : 0;
+
+  const copySummary = () => {
+    const text = `Electronics Assessment\nModule: ${activeLevel.title}\nCandidate: ${
+      studentName.trim() || "জয়"
+    }\nScore: ${score}/${totalCount} (${percent}%)`;
+    navigator.clipboard
+      .writeText(text)
+      .then(() => alert("রেজাল্ট কপি হয়েছে।"));
+  };
+
+  return (
+    <div className="w-full max-w-2xl bg-zinc-900/60 backdrop-blur-xl border border-zinc-800/90 rounded-xl sm:rounded-2xl shadow-[0_24px_80px_-15px_rgba(0,0,0,0.85)] overflow-hidden text-zinc-100">
+      <div className="px-4 sm:px-8 py-4 sm:py-5 border-b border-zinc-800/80 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <span className="w-2 h-2 rounded-full bg-zinc-100 shrink-0"></span>
+          <div className="min-w-0">
+            <p className="text-[9px] sm:text-[10px] font-medium uppercase tracking-[0.2em] text-zinc-500">
+              Electronics Lab
+            </p>
+            <h1 className="text-xs sm:text-base font-medium text-zinc-100 tracking-tight truncate">
+              {screen === "quiz"
+                ? activeLevel?.title
+                : "Assessment & Diagnostics"}
+            </h1>
+          </div>
+        </div>
+        {screen !== "start" && (
+          <button
+            onClick={handleRestart}
+            disabled={isEvaluating}
+            className="shrink-0 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+
+      {screen === "start" && (
+        <StartScreen
+          levels={levels}
+          selectedLevelId={selectedLevelId}
+          onSelectLevel={setSelectedLevelId}
+          studentName={studentName}
+          onChangeStudentName={setStudentName}
+          onStart={handleStart}
+          history={history}
+          onClearHistory={clearHistory}
+        />
+      )}
+
+      {screen === "quiz" && currentQ && (
+        <QuizScreen
+          studentName={studentName}
+          currentIndex={currentIndex}
+          totalCount={totalCount}
+          currentQ={currentQ}
+          isEvaluating={isEvaluating}
+          selectedMcq={selectedMcq}
+          onSelectMcq={setSelectedMcq}
+          selectedMulti={selectedMulti}
+          onToggleMulti={toggleMultiOption}
+          fillInput={fillInput}
+          onChangeFill={setFillInput}
+          saqInput={saqInput}
+          onChangeSaq={setSaqInput}
+          onPrevious={handlePrevious}
+          onNextOrFinish={handleNextOrFinish}
+        />
+      )}
+
+      {screen === "result" && (
+        <ResultScreen
+          studentName={studentName}
+          levelTitle={activeLevel?.title || ""}
+          score={score}
+          totalCount={totalCount}
+          percent={percent}
+          evaluatedResults={evaluatedResults}
+          onCopySummary={copySummary}
+          onRestart={handleRestart}
+          onToggleManualSaq={toggleManualSaqGrade}
+        />
+      )}
+    </div>
+  );
+}
