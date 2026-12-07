@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { QuizLevel } from "@/data/types";
 import { ScoreHistoryItem } from "@/utils/quizHelpers";
 
@@ -12,6 +12,7 @@ interface StartScreenProps {
   history: ScoreHistoryItem[];
   onDeleteItem: (item: ScoreHistoryItem) => void;
   onClearHistory: () => void;
+  onImportLevel: (rawCode: string) => Promise<boolean>;
 }
 
 export default function StartScreen({
@@ -24,7 +25,23 @@ export default function StartScreen({
   history,
   onDeleteItem,
   onClearHistory,
+  onImportLevel,
 }: StartScreenProps) {
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [rawCode, setRawCode] = useState("");
+  const [isSavingLevel, setIsSavingLevel] = useState(false);
+
+  const handleSavePastedLevel = async () => {
+    if (!rawCode.trim()) return alert("আগে কোড বা JSON পেস্ট করো।");
+    setIsSavingLevel(true);
+    const ok = await onImportLevel(rawCode);
+    setIsSavingLevel(false);
+    if (ok) {
+      setRawCode("");
+      setShowImportBox(false);
+    }
+  };
+
   return (
     <div className="p-5 sm:p-10">
       <div className="max-w-md mx-auto">
@@ -41,9 +58,45 @@ export default function StartScreen({
 
         <div className="space-y-5 sm:space-y-6 mb-7 sm:mb-9">
           <div>
-            <label className="block text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.15em] text-zinc-500 mb-2">
-              01 / Module Selection
-            </label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.15em] text-zinc-500">
+                01 / Module Selection
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowImportBox((prev) => !prev)}
+                className="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
+              >
+                {showImportBox ? "✕ Close" : "+ Add New Level"}
+              </button>
+            </div>
+
+            {showImportBox && (
+              <div className="mb-3.5 p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
+                <p className="text-[11px] text-zinc-400">
+                  নতুন লেভেলের কোড বা JSON নিচে পেস্ট করে Save চাপো—সাথে সাথে
+                  ডাটাবেসে যোগ হয়ে যাবে:
+                </p>
+                <textarea
+                  rows={5}
+                  value={rawCode}
+                  onChange={(e) => setRawCode(e.target.value)}
+                  placeholder='export const level4: QuizLevel = { id: "level4", title: "...", questions: [...] };'
+                  className="w-full p-2.5 text-xs font-mono rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                />
+                <button
+                  type="button"
+                  disabled={isSavingLevel}
+                  onClick={handleSavePastedLevel}
+                  className="w-full py-2 text-xs font-semibold rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingLevel
+                    ? "Saving to Database..."
+                    : "Save & Add Level ✓"}
+                </button>
+              </div>
+            )}
+
             <div className="relative">
               <select
                 value={selectedLevelId}

@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { Question } from "@/data/types";
+import { Question, QuizLevel } from "@/data/types";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -178,14 +178,86 @@ export async function clearSupabaseHistory(): Promise<void> {
 
 // Delete a single score record by ID
 export async function deleteSupabaseResult(id: string): Promise<boolean> {
-  const { error } = await supabase
-    .from("quiz_results")
-    .delete()
-    .eq("id", id);
+  const { error } = await supabase.from("quiz_results").delete().eq("id", id);
 
   if (error) {
     console.error("Error deleting quiz result:", error);
     return false;
   }
   return true;
+}
+
+// Fetch dynamic levels saved in Supabase
+export async function fetchSupabaseLevels(): Promise<QuizLevel[]> {
+  const { data, error } = await supabase
+    .from("quiz_levels")
+    .select("*")
+    .order("created_at", { ascending: true });
+
+  if (error || !data) {
+    console.error("Error fetching custom levels:", error);
+    return [];
+  }
+
+  return data.map((row) => ({
+    id: row.id,
+    title: row.title,
+    questions: row.questions as Question[],
+  }));
+}
+
+// Parse pasted JSON or JS object and save to Supabase
+export async function importAndSaveLevel(rawInput: string): Promise<{
+  success: boolean;
+  level?: QuizLevel;
+  error?: string;
+}> {
+  try {
+    // Clean up if pasted as `export const levelX: QuizLevel = { ... };`
+    let cleaned = rawInput.trim();
+    cleaned = cleaned
+      .replace(/^import[\s\S]*?;\s*/gm, "")
+      .replace(/^export\s+(const|let|var)\s+\w+(\s*:\s*\w+)?\s*=\s*/m, "")
+      .replace(/;\s*$/, "");
+
+    // Safely evaluate JS object literal or valid JSON
+    const parsed = new Function(`return (${cleaned})`)();
+
+    if (
+      !parsed ||
+      typeof parsed.id !== "string" ||
+      typeof parsed.title !== "string" ||
+      !Array.isArray(parsed.questions)
+    ) {
+      return {
+        success: false,
+        error: "ফরম্যাট সঠিক নয়! id, title এবং questions অ্যারে থাকতে হবে।",
+      };
+    }
+
+    const { error } = await supabase.from("quiz_levels").upsert({
+      id: parsed.id,
+      title: parsed.title,
+      questions: parsed.questions,
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    return {
+      success: true,
+      level: {
+        id: parsed.id,
+        title: parsed.title,
+        questions: parsed.questions,
+      },
+    };
+  } catch {
+    return {
+      success: false,
+      error:
+        "কোডটি পার্স করা যায়নি। পুরো কোড ব্লকটি সঠিকভাবে কপি করে পেস্ট করো।",
+    };
+  }
 }

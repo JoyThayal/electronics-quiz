@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { QuizLevel, Question } from "@/data/types";
 import {
   UserResponse,
@@ -12,6 +12,8 @@ import {
   updateSupabaseResultScore,
   deleteSupabaseResult,
   clearSupabaseHistory,
+  fetchSupabaseLevels,
+  importAndSaveLevel,
 } from "@/utils/quizHelpers";
 import StartScreen from "./quiz/StartScreen";
 import QuizScreen from "./quiz/QuizScreen";
@@ -40,18 +42,48 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
   const [responses, setResponses] = useState<Record<number, UserResponse>>({});
   const [evaluatedResults, setEvaluatedResults] = useState<EvaluatedItem[]>([]);
   const [history, setHistory] = useState<ScoreHistoryItem[]>([]);
+  const [customLevels, setCustomLevels] = useState<QuizLevel[]>([]);
   const [currentAttemptId, setCurrentAttemptId] = useState<string | null>(null);
+
+  // Merge static levels from code with dynamic levels from Supabase
+  const allAvailableLevels = useMemo(() => {
+    const map = new Map<string, QuizLevel>();
+    levels.forEach((l) => map.set(l.id, l));
+    customLevels.forEach((l) => map.set(l.id, l));
+    return Array.from(map.values());
+  }, [levels, customLevels]);
 
   // Async fetch from Supabase inside effect (safe for React Compiler)
   useEffect(() => {
     let active = true;
-    fetchSupabaseHistory().then((items) => {
-      if (active) setHistory(items);
-    });
+    Promise.all([fetchSupabaseHistory(), fetchSupabaseLevels()]).then(
+      ([items, dbLevels]) => {
+        if (active) {
+          setHistory(items);
+          setCustomLevels(dbLevels);
+        }
+      },
+    );
     return () => {
       active = false;
     };
   }, []);
+
+  const handleImportLevel = async (rawCode: string): Promise<boolean> => {
+    const res = await importAndSaveLevel(rawCode);
+    if (!res.success || !res.level) {
+      alert(`❌ এরর: ${res.error}`);
+      return false;
+    }
+
+    setCustomLevels((prev) => {
+      const filtered = prev.filter((l) => l.id !== res.level!.id);
+      return [...filtered, res.level!];
+    });
+    setSelectedLevelId(res.level.id);
+    alert(`✅ "${res.level.title}" সফলভাবে যোগ হয়েছে!`);
+    return true;
+  };
 
   const handleDeleteHistoryItem = async (item: ScoreHistoryItem) => {
     const confirmed = confirm(
@@ -77,7 +109,9 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
     setHistory([]);
   };
 
-  const activeLevel = levels.find((l) => l.id === selectedLevelId) || levels[0];
+  const activeLevel =
+    allAvailableLevels.find((l) => l.id === selectedLevelId) ||
+    allAvailableLevels[0];
   const currentQ = sessionQuestions[currentIndex];
 
   const loadSavedInputForIndex = (
@@ -362,7 +396,7 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
 
       {screen === "start" && (
         <StartScreen
-          levels={levels}
+          levels={allAvailableLevels}
           selectedLevelId={selectedLevelId}
           onSelectLevel={setSelectedLevelId}
           studentName={studentName}
@@ -371,6 +405,7 @@ export default function QuizEngine({ levels }: QuizEngineProps) {
           history={history}
           onDeleteItem={handleDeleteHistoryItem}
           onClearHistory={handleClearHistory}
+          onImportLevel={handleImportLevel}
         />
       )}
 
