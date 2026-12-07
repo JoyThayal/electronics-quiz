@@ -69,7 +69,7 @@ export default function ResultScreen({
           Answer Sheet Review ({evaluatedResults.length} Questions)
         </h3>
 
-        <div className="space-y-3.5 max-h-[420px] overflow-y-auto pr-1">
+        <div className="space-y-3.5 max-h-105 overflow-y-auto pr-1">
           {evaluatedResults.map((item) => (
             <div
               key={item.questionIndex}
@@ -77,8 +77,8 @@ export default function ResultScreen({
                 item.isSaqManual
                   ? "border-zinc-800 bg-zinc-950/80"
                   : item.isCorrect
-                    ? "border-emerald-500/30 bg-emerald-500/[0.05]"
-                    : "border-rose-500/30 bg-rose-500/[0.05]"
+                    ? "border-emerald-500/30 bg-emerald-500/5"
+                    : "border-rose-500/30 bg-rose-500/5"
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-1.5">

@@ -40,7 +40,7 @@ export default function QuizScreen({
     <div className="p-4 sm:p-8">
       {/* Top Telemetry */}
       <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono text-zinc-500 mb-2.5 sm:mb-3">
-        <span className="text-zinc-300 font-sans font-medium truncate max-w-[110px] sm:max-w-[160px]">
+        <span className="text-zinc-300 font-sans font-medium truncate max-w-27.5 sm:max-w-40">
           {studentName.trim() || "জয়"}
         </span>
         <span>
@@ -51,7 +51,7 @@ export default function QuizScreen({
       </div>
 
       {/* Hairline Progress Bar */}
-      <div className="w-full h-[2px] bg-zinc-800 overflow-hidden mb-5 sm:mb-8">
+      <div className="w-full h-0.5 bg-zinc-800 overflow-hidden mb-5 sm:mb-8">
         <div
           className="h-full bg-zinc-100 transition-all duration-500 ease-out"
           style={{
@@ -68,13 +68,13 @@ export default function QuizScreen({
           {currentQ.type === "fill" && "Fill Blank"}
           {currentQ.type === "saq" && "Short Answer"}
         </span>
-        <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium rounded-md bg-zinc-800/60 text-zinc-300 border border-zinc-800 break-words">
+        <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium rounded-md bg-zinc-800/60 text-zinc-300 border border-zinc-800 wrap-break-word">
           {currentQ.topic}
         </span>
       </div>
 
       {/* Question */}
-      <h3 className="text-base sm:text-xl font-medium text-zinc-100 mb-5 sm:mb-7 leading-relaxed tracking-tight break-words">
+      <h3 className="text-base sm:text-xl font-medium text-zinc-100 mb-5 sm:mb-7 leading-relaxed tracking-tight wrap-break-word">
         {currentQ.question}
       </h3>
 
@@ -101,7 +101,7 @@ export default function QuizScreen({
                     <span className="w-2 h-2 rounded-full bg-zinc-100" />
                   )}
                 </span>
-                <span className="leading-snug break-words">{opt}</span>
+                <span className="leading-snug wrap-break-word">{opt}</span>
                 <input
                   type="radio"
                   name="mcqOpt"
@@ -127,7 +127,7 @@ export default function QuizScreen({
                 }`}
               >
                 <span
-                  className={`mt-0.5 sm:mt-0 w-4 h-4 rounded-[4px] border shrink-0 flex items-center justify-center text-[10px] transition-colors ${
+                  className={`mt-0.5 sm:mt-0 w-4 h-4 rounded-sm border shrink-0 flex items-center justify-center text-[10px] transition-colors ${
                     isSelected
                       ? "bg-zinc-100 border-zinc-100 text-zinc-950 font-bold"
                       : "border-zinc-600"
@@ -135,7 +135,7 @@ export default function QuizScreen({
                 >
                   {isSelected && "✓"}
                 </span>
-                <span className="leading-snug break-words">{opt}</span>
+                <span className="leading-snug wrap-break-word">{opt}</span>
                 <input
                   type="checkbox"
                   disabled={isEvaluating}
