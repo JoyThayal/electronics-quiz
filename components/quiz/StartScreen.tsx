@@ -4,6 +4,7 @@ import { ScoreHistoryItem } from "@/utils/quizHelpers";
 
 interface StartScreenProps {
   levels: QuizLevel[];
+  customLevelIds: string[];
   selectedLevelId: string;
   onSelectLevel: (id: string) => void;
   studentName: string;
@@ -13,10 +14,12 @@ interface StartScreenProps {
   onDeleteItem: (item: ScoreHistoryItem) => void;
   onClearHistory: () => void;
   onImportLevel: (rawCode: string) => Promise<boolean>;
+  onDeleteLevel: (level: QuizLevel) => void;
 }
 
 export default function StartScreen({
   levels,
+  customLevelIds,
   selectedLevelId,
   onSelectLevel,
   studentName,
@@ -26,10 +29,16 @@ export default function StartScreen({
   onDeleteItem,
   onClearHistory,
   onImportLevel,
+  onDeleteLevel,
 }: StartScreenProps) {
   const [showImportBox, setShowImportBox] = useState(false);
   const [rawCode, setRawCode] = useState("");
   const [isSavingLevel, setIsSavingLevel] = useState(false);
+
+  const selectedLevel = levels.find((l) => l.id === selectedLevelId);
+  const isCustomSelected = selectedLevel
+    ? customLevelIds.includes(selectedLevel.id)
+    : false;
 
   const handleSavePastedLevel = async () => {
     if (!rawCode.trim()) return alert("আগে কোড বা JSON পেস্ট করো।");
@@ -75,7 +84,7 @@ export default function StartScreen({
               <div className="mb-3.5 p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
                 <p className="text-[11px] text-zinc-400">
                   নতুন লেভেলের কোড বা JSON নিচে পেস্ট করে Save চাপো—সাথে সাথে
-                  ডাটাবেসে যোগ হয়ে যাবে:
+                  ডাটাবেসে যোগ হয়ে যাবে:
                 </p>
                 <textarea
                   rows={5}
@@ -117,6 +126,18 @@ export default function StartScreen({
                 ▼
               </span>
             </div>
+
+            {isCustomSelected && selectedLevel && (
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onDeleteLevel(selectedLevel)}
+                  className="text-[11px] text-rose-400/90 hover:text-rose-300 transition-colors cursor-pointer"
+                >
+                  🗑️ Delete Selected Custom Level
+                </button>
+              </div>
+            )}
           </div>
 
           <div>

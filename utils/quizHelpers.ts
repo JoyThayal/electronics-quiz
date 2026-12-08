@@ -261,3 +261,17 @@ export async function importAndSaveLevel(rawInput: string): Promise<{
     };
   }
 }
+
+// Delete a custom level from Supabase by ID
+export async function deleteSupabaseLevel(id: string): Promise<boolean> {
+  const { error } = await supabase
+    .from("quiz_levels")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    console.error("Error deleting custom level:", error);
+    return false;
+  }
+  return true;
+}
