@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 
 const MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-4-hydrogen",
-  "gemini-3.6-flash",
-  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite", // 15 RPM, 500 RPD
+  "gemini-3.1-flash-lite", // 15 RPM, 500 RPD
+  "gemini-3.8-flash", // 5 RPM, 20 RPD
+  "gemini-3.6-flash", // 5 RPM, 20 RPD
+  "gemini-3-flash", // 5 RPM, 20 RPD
+  "gemini-4-hydrogen", // 5 RPM, 20 RPD
 ];
 
 export async function POST(req: Request) {
